@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Alarm Clock — 3 Free Sounds</title>
+  <style>
+    :root{--bg:#0b1020;--card:#141b34;--text:#e6ebff;--muted:#9aa6d1;--accent:#6ea8ff;--good:#3ddc97;--warn:#ffd166}
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Inter,sans-serif;background:radial-gradient(1200px 800px at 20% 0%,#182046 0%,#0b1020 60%);color:var(--text);display:grid;place-items:center}
+    .app{width:min(720px,94vw);padding:28px;border-radius:20px;background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.02));backdrop-filter:blur(6px);box-shadow:0 10px 30px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06)}
+    h1{margin:0 0 4px;font-weight:800;letter-spacing:.3px}
+    p.subtitle{margin:0 0 18px;color:var(--muted)}
+    .grid{display:grid;gap:16px}
+    @media(min-width:720px){.grid{grid-template-columns:1fr 1fr}}
+    .card{background:var(--card);border:1px solid rgba(255,255,255,.08);padding:16px;border-radius:16px}
+    label{font-size:12px;letter-spacing:.3px;text-transform:uppercase;color:var(--muted)}
+    input[type="time"],select,input[type="range"]{width:100%;margin-top:8px;padding:12px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:#0e1430;color:var(--text);outline:none}
+    input[type="range"]{padding:0}
+    .row{display:flex;gap:12px;flex-wrap:wrap}
+    .btn{appearance:none;border:0;padding:12px 16px;border-radius:12px;cursor:pointer;font-weight:700}
+    .btn.primary{background:var(--accent);color:#0b1020}
+    .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,.18);color:var(--text)}
+    .btn.warn{background:var(--warn);color:#0b1020}
+    .btn.good{background:var(--good);color:#0b1020}
+    .status{margin-top:10px;color:var(--muted)}
+    .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08)}
+    .clock{font-variant-numeric:tabular-nums;font-size:42px;font-weight:800;letter-spacing:.5px}
+    footer{margin-top:18px;font-size:12px;color:var(--muted)}
+    a{color:var(--accent)}
+  </style>
+</head>
+<body>
+  <main class="app" role="application">
+    <h1>Alarm Clock</h1>
+    <p class="subtitle">Choose a time, pick one of 3 free built‑in sounds, and press <strong>Start</strong>. It works offline and saves your last settings.</p>
+
+    <div class="grid" aria-label="alarm controls">
+      <section class="card">
+        <label for="alarm-time">Alarm time</label>
+        <input id="alarm-time" type="time" step="60" aria-describedby="time-help" />
+        <div id="time-help" class="status">Tip: it uses your device's local time.</div>
+
+        <div style="height:12px"></div>
+
+        <label for="sound-select">Sound</label>
+        <select id="sound-select" aria-label="Alarm sound">
+          <option value="chime">Soft Chime</option>
+          <option value="beeps">Digital Beeps</option>
+          <option value="bells">Gentle Bells</option>
+        </select>
+
+        <div style="height:12px"></div>
+
+        <label for="volume">Volume</label>
+        <input id="volume" type="range" min="0" max="1" step="0.01" />
+
+        <div style="height:12px"></div>
+
+        <div class="row">
+          <button id="test" class="btn ghost" type="button">Test sound</button>
+          <button id="start" class="btn primary" type="button">Start</button>
+          <button id="stop" class="btn warn" type="button" disabled>Stop</button>
+          <button id="snooze" class="btn good" type="button" disabled>Snooze 5 min</button>
+        </div>
+
+        <div id="status" class="status" aria-live="polite"></div>
+      </section>
+
+      <section class="card" aria-label="live clock">
+        <div class="row" style="align-items:center;justify-content:space-between;margin-bottom:8px">
+          <span class="pill" id="notif-pill">🔔 Notifications: <strong>Off</strong></span>
+          <span class="pill">⏱ Tick: <span id="tick">1s</span></span>
+        </div>
+        <div class="clock" id="now">--:--:--</div>
+        <footer>
+          If your screen sleeps, most browsers still trigger the alarm, but extremely aggressive power saving could delay it.
+        </footer>
+      </section>
+    </div>
+
+    <footer>
+      Made with Web Audio API (no external files). Open‑source under the MIT License.
+    </footer>
+  </main>
+
+  <script>
+    // --- Persistent settings ---
+    const $ = sel => document.querySelector(sel);
+    const alarmTimeInput = $('#alarm-time');
+    const soundSelect = $('#sound-select');
+    const volumeInput = $('#volume');
+    const statusEl = $('#status');
+    const startBtn = $('#start');
+    const stopBtn = $('#stop');
+    const testBtn = $('#test');
+    const snoozeBtn = $('#snooze');
+    const nowEl = $('#now');
+    const notifPill = $('#notif-pill');
+
+    const store = {
+      get(){ try { return JSON.parse(localStorage.getItem('alarm-settings')||'{}'); } catch { return {}; } },
+      set(data){ localStorage.setItem('alarm-settings', JSON.stringify(data)); }
+    };
+
+    const saved = store.get();
+    const pad = n => String(n).padStart(2,'0');
+
+    // Default alarm time = next whole minute
+    (function initTime(){
+      const d = new Date();
+      d.setMinutes(d.getMinutes()+1,0,0);
+      const t = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      alarmTimeInput.value = saved.time || t;
+    })();
+
+    soundSelect.value = saved.sound || 'chime';
+    volumeInput.value = saved.volume ?? 0.7;
+
+    function save(){
+      store.set({ time: alarmTimeInput.value, sound: soundSelect.value, volume: Number(volumeInput.value) });
+    }
+
+    alarmTimeInput.addEventListener('change', save);
+    soundSelect.addEventListener('change', save);
+    volumeInput.addEventListener('input', save);
+
+    // --- Notification permission ---
+    async function ensureNotifications(){
+      if (!('Notification' in window)) return false;
+      if (Notification.permission === 'granted') { notifPill.innerHTML = '🔔 Notifications: <strong>On</strong>'; return true; }
+      if (Notification.permission !== 'denied'){
+        const p = await Notification.requestPermission();
+        if (p === 'granted') { notifPill.innerHTML = '🔔 Notifications: <strong>On</strong>'; return true; }
+      }
+      notifPill.innerHTML = '🔔 Notifications: <strong>Off</strong>';
+      return false;
+    }
+    ensureNotifications();
+
+    // --- Web Audio synth ---
+    let ac, gain, isRinging = false, tickTimer, checkTimer;
+
+    function getAC(){
+      if (!ac) {
+        ac = new (window.AudioContext || window.webkitAudioContext)();
+        gain = ac.createGain();
+        gain.gain.value = Number(volumeInput.value);
+        gain.connect(ac.destination);
+      }
+      return ac;
+    }
+
+    volumeInput.addEventListener('input', ()=>{ if (gain) gain.gain.value = Number(volumeInput.value); });
+
+    function stopSound(){
+      isRinging = false;
+      if (!ac) return;
+      try { ac.suspend(); } catch {}
+      stopBtn.disabled = true;
+      snoozeBtn.disabled = true;
+      startBtn.disabled = false;
+      setStatus('Alarm stopped.');
+    }
+
+    function playSound(kind='chime'){
+      const acx = getAC();
+      try { acx.resume(); } catch {}
+      isRinging = true;
+      stopBtn.disabled = false;
+      snoozeBtn.disabled = false;
+
+      // Clear any existing graph by closing/reopening is heavy; instead rebuild per pattern
+      const master = gain;
+
+      // Patterns: build short looping sequences ~1.2s
+      const now = acx.currentTime;
+
+      if (kind === 'beeps'){
+        // Two quick beeps at 880 Hz
+        for(let i=0;i<2;i++){
+          const o = acx.createOscillator();
+          o.type = 'square';
+          o.frequency.value = 880;
+          const g = acx.createGain();
+          g.gain.setValueAtTime(0, now + i*0.4);
+          g.gain.linearRampToValueAtTime(gain.gain.value, now + i*0.4 + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + i*0.4 + 0.18);
+          o.connect(g).connect(master);
+          o.start(now + i*0.4);
+          o.stop(now + i*0.4 + 0.2);
+        }
+      } else if (kind === 'bells'){
+        // Three-tone gentle "bell" using FM-ish detune
+        const freqs = [660, 880, 990];
+        freqs.forEach((f, i)=>{
+          const o = acx.createOscillator();
+          o.type = 'sine';
+          o.frequency.value = f;
+          const g = acx.createGain();
+          g.gain.setValueAtTime(0, now + i*0.15);
+          g.gain.linearRampToValueAtTime(gain.gain.value*0.9, now + i*0.15 + 0.03);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + i*0.15 + 1.2);
+          o.connect(g).connect(master);
+          o.start(now + i*0.15);
+          o.stop(now + i*0.15 + 1.25);
+        });
+      } else {
+        // Soft chime: sweep up then down
+        const o = acx.createOscillator();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(600, now);
+        o.frequency.exponentialRampToValueAtTime(1200, now + 0.25);
+        o.frequency.exponentialRampToValueAtTime(500, now + 0.6);
+        const g = acx.createGain();
+        g.gain.setValueAtTime(0, now);
+        g.gain.linearRampToValueAtTime(gain.gain.value, now + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 1.1);
+        o.connect(g).connect(master);
+        o.start(now);
+        o.stop(now + 1.2);
+      }
+
+      // Re-trigger the pattern every 1.3s while ringing
+      setTimeout(()=>{ if (isRinging) playSound(kind); }, 1300);
+    }
+
+    function setStatus(msg){ statusEl.textContent = msg; }
+
+    function getTargetDate(hhmm){
+      const [h,m] = hhmm.split(':').map(Number);
+      const d = new Date();
+      d.setSeconds(0,0);
+      if (d.getHours()>h || (d.getHours()===h && d.getMinutes()>=m)){
+        d.setDate(d.getDate()+1); // next day
+      }
+      d.setHours(h,m,0,0);
+      return d;
+    }
+
+    function scheduleAlarm(){
+      const tgt = getTargetDate(alarmTimeInput.value);
+      const fmt = tgt.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+      setStatus(`Alarm set for ${fmt}.`);
+      startBtn.disabled = true;
+      stopBtn.disabled = true;
+      snoozeBtn.disabled = true;
+
+      // Clear any prior loop
+      if (checkTimer) clearInterval(checkTimer);
+
+      checkTimer = setInterval(()=>{
+        const now = new Date();
+        if (now.getHours() === tgt.getHours() && now.getMinutes() === tgt.getMinutes() && now.getSeconds() === 0){
+          ring();
+        }
+      }, 250);
+    }
+
+    function ring(){
+      isRinging = true;
+      playSound(soundSelect.value);
+      setStatus('⏰ Ringing!');
+      if ('Notification' in window && Notification.permission === 'granted'){
+        try { new Notification('Alarm', { body: '⏰ Your alarm is ringing!', silent: true }); } catch {}
+      }
+    }
+
+    // Live clock & tick
+    function updateClock(){ nowEl.textContent = new Date().toLocaleTimeString(); }
+    updateClock();
+    tickTimer = setInterval(updateClock, 1000);
+
+    // Wire up buttons
+    startBtn.addEventListener('click', ()=>{ save(); ensureNotifications(); scheduleAlarm(); });
+    stopBtn.addEventListener('click', stopSound);
+    testBtn.addEventListener('click', ()=>{ playSound(soundSelect.value); setStatus('Test playing…'); });
+    snoozeBtn.addEventListener('click', ()=>{
+      stopSound();
+      const d = new Date(); d.setMinutes(d.getMinutes()+5);
+      alarmTimeInput.value = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      save(); scheduleAlarm(); setStatus('Snoozed 5 minutes.');
+    });
+
+    // Stop ringing when page is hidden + allow resume when visible
+    document.addEventListener('visibilitychange', ()=>{
+      if (document.hidden && isRinging) stopSound();
+    });
+
+    // Keyboard accessibility
+    document.addEventListener('keydown', (e)=>{
+      if (e.key === ' ' && !e.repeat){
+        e.preventDefault();
+        if (startBtn.disabled) stopBtn.click(); else startBtn.click();
+      }
+    });
+  </script>
+</body>
+</html>
